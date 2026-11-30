@@ -1,6 +1,5 @@
 /*
- * Copyright 2017-2019 Nikita Shakarun
- * Copyright 2019-2024 Yury Kharchenko
+ * Copyright 2017-2018 Nikita Shakarun
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -20,31 +19,21 @@ package ru.playsoftware.j2meloader.settings;
 import static ru.playsoftware.j2meloader.util.Constants.PREF_ADD_CUTOUT_AREA;
 import static ru.playsoftware.j2meloader.util.Constants.PREF_EMULATOR_DIR;
 
-import android.annotation.SuppressLint;
 import android.content.ActivityNotFoundException;
-import android.content.Context;
 import android.content.Intent;
-import android.content.res.XmlResourceParser;
 import android.net.Uri;
 import android.os.Build;
+import android.os.Environment;
 import android.os.Bundle;
 import android.provider.DocumentsContract;
-import android.util.Log;
+import android.provider.Settings;
 
 import androidx.activity.result.ActivityResultLauncher;
 import androidx.appcompat.app.AlertDialog;
-import androidx.appcompat.app.AppCompatDelegate;
-import androidx.core.os.LocaleListCompat;
-import androidx.preference.ListPreference;
 import androidx.preference.Preference;
 import androidx.preference.PreferenceFragmentCompat;
 
-import org.xmlpull.v1.XmlPullParser;
-
 import java.io.File;
-import java.util.ArrayList;
-import java.util.List;
-import java.util.Locale;
 
 import ru.playsoftware.j2meloader.R;
 import ru.playsoftware.j2meloader.config.Config;
@@ -53,8 +42,6 @@ import ru.playsoftware.j2meloader.util.FileUtils;
 import ru.playsoftware.j2meloader.util.PickDirResultContract;
 
 public class SettingsFragment extends PreferenceFragmentCompat {
-	private static final String TAG = "SettingsFragment";
-
 	private Preference prefFolder;
 	private final ActivityResultLauncher<String> openDirLauncher = registerForActivityResult(
 			new PickDirResultContract(),
@@ -63,7 +50,6 @@ public class SettingsFragment extends PreferenceFragmentCompat {
 	@Override
 	public void onCreatePreferences(Bundle bundle, String s) {
 		addPreferencesFromResource(R.xml.preferences);
-		initLanguages();
 		findPreference("pref_default_settings").setIntent(new Intent(requireActivity(), ProfilesActivity.class));
 		findPreference("pref_backup").setOnPreferenceClickListener(preference -> {
 			Intent intent = new Intent(requireActivity(), BackupActivity.class);
@@ -73,10 +59,21 @@ public class SettingsFragment extends PreferenceFragmentCompat {
 		prefFolder = findPreference(PREF_EMULATOR_DIR);
 		prefFolder.setSummary(Config.getEmulatorDir());
 		prefFolder.setOnPreferenceClickListener(preference -> {
-			if (FileUtils.isExternalStorageLegacy()) {
+			if (FileUtils.isExternalStorageLegacy() || isAllFilesAccessGranted()) {
 				openDirLauncher.launch(null);
 			} else {
-				openPicker();
+				// Android 11+ 分区存储：需要「所有文件访问」权限才能使用自定义目录
+				new androidx.appcompat.app.AlertDialog.Builder(requireActivity())
+						.setTitle(R.string.error)
+						.setMessage("使用自定义工作目录需要授予「所有文件访问」权限，\n点击确定前往系统设置开启。")
+						.setCancelable(false)
+						.setPositiveButton(android.R.string.ok, (d, w) -> {
+							Intent intent = new Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
+									Uri.parse("package:" + requireContext().getPackageName()));
+							startActivity(intent);
+						})
+						.setNegativeButton(android.R.string.cancel, null)
+						.show();
 			}
 			return true;
 		});
@@ -85,48 +82,8 @@ public class SettingsFragment extends PreferenceFragmentCompat {
 		}
 	}
 
-	private void initLanguages() {
-		ListPreference prefLanguage = findPreference("pref_language");
-		if (prefLanguage == null) {
-			return;
-		}
-		Context context = requireContext();
-		List<String> tags = new ArrayList<>();
-		tags.add("");
-		@SuppressLint("DiscouragedApi")
-		int id = context.getResources()
-				.getIdentifier("_generated_res_locale_config", "xml", context.getPackageName());
-		try (XmlResourceParser parser = context.getResources().getXml(id)) {
-			for (int type = parser.next(); type != XmlPullParser.END_DOCUMENT; type = parser.next()) {
-				if (type != XmlPullParser.START_TAG || !"locale".equals(parser.getName())) {
-					continue;
-				}
-				for (int i = 0; i < parser.getAttributeCount(); i++) {
-					if ("name".equals(parser.getAttributeName(i))) {
-						tags.add(parser.getAttributeValue(i));
-						break;
-					}
-				}
-			}
-		} catch (Exception e) {
-			Log.e(TAG, "initLanguages: ", e);
-		}
-		String[] languageTags = tags.toArray(new String[0]);
-		String[] languageNames = new String[languageTags.length];
-		languageNames[0] = context.getString(R.string.pref_theme_system);
-		for (int i = 1; i < languageTags.length; i++) {
-			Locale locale = Locale.forLanguageTag(languageTags[i]);
-			languageNames[i] = locale.getDisplayName(locale);
-		}
-		prefLanguage.setEntryValues(languageTags);
-		prefLanguage.setEntries(languageNames);
-		LocaleListCompat locales = AppCompatDelegate.getApplicationLocales();
-		Locale locale = locales.isEmpty() ? null : locales.get(0);
-		prefLanguage.setValue(locale == null ? "" : locale.toLanguageTag());
-		prefLanguage.setOnPreferenceChangeListener((preference, value) -> {
-			AppCompatDelegate.setApplicationLocales(LocaleListCompat.forLanguageTags((String) value));
-			return true;
-		});
+	private static boolean isAllFilesAccessGranted() {
+		return Build.VERSION.SDK_INT < Build.VERSION_CODES.R || Environment.isExternalStorageManager();
 	}
 
 	private void openPicker() {

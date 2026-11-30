@@ -28,6 +28,7 @@ import com.arthenica.ffmpegkit.MediaInformationSession;
 import com.arthenica.ffmpegkit.ReturnCode;
 import com.arthenica.ffmpegkit.StreamInformation;
 
+import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
@@ -35,15 +36,41 @@ import java.io.RandomAccessFile;
 
 import ru.woesss.j2me.mmapi.FileCacheDataSource;
 
+/**
+ * 把游戏的音频流落成文件后再交给 MediaPlayer。
+ * <p>
+ * 上游实现每创建一次 Player 都要跑一遍 ffprobe，若 codec 含 ADPCM 再调 ffmpeg 转成 WAV。
+ * 2026-04 上游把底层库换成 ffmpeg-kit（会话开销明显更大）之后，每播一个音效都要付一次探测代价，
+ * 表现为「音效延迟」。
+ * <p>
+ * 这里改成用**文件头嗅探**判断格式：绝大多数音频（MIDI、PCM WAV、mp3、amr…）根本不需要转码，
+ * 只需读几个字节即可确定，从而完全跳过 ffprobe。
+ * <p>
+ * 注意：每个 Player 仍然使用**独立的临时文件**（由父类创建、disconnect 时删除），
+ * 不做文件共享 —— 快速连播同一段音效时多个 MediaPlayer 并发读同一个文件会在部分设备上丢音。
+ */
 class InternalDataSource extends FileCacheDataSource {
-	private static final String TAG = InternalDataSource.class.getName();
+	private static final String TAG = InternalDataSource.class.getSimpleName();
+
+	/** 超过该大小的流不做内存读取，退回上游的流式写入 */
+	private static final int MAX_IN_MEMORY_SIZE = 4 * 1024 * 1024;
 
 	InternalDataSource(InputStream stream, String type) throws IllegalArgumentException, IOException {
 		super(type);
 
-		final String name = mediaFile.getName();
-		Log.d(TAG, "Starting media pipe: " + name);
+		byte[] data = readFully(stream, MAX_IN_MEMORY_SIZE);
+		if (data != null) {
+			writeFile(data);
+			// 只有可能含 ADPCM 的容器才需要 ffprobe/ffmpeg
+			if (mayBeAdpcm(data)) {
+				convert();
+			}
+			return;
+		}
 
+		// 大流或无法完整读取：保持上游实现（流式写盘 + 探测）
+		Log.d(TAG, "Large media stream, fallback to streaming copy");
+		final String name = mediaFile.getName();
 		try (RandomAccessFile raf = new RandomAccessFile(mediaFile, "rw")) {
 			int length = stream.available();
 			if (length >= 0) {
@@ -60,8 +87,79 @@ class InternalDataSource extends FileCacheDataSource {
 			throw e;
 		}
 		Log.d(TAG, "Media pipe closed: " + name);
-
 		convert();
+	}
+
+	/** 读到内存；超过上限返回 null，交由调用方走流式回退 */
+	private static byte[] readFully(InputStream stream, int max) throws IOException {
+		ByteArrayOutputStream out = new ByteArrayOutputStream(16 * 1024);
+		byte[] buf = new byte[4096];
+		int read;
+		int total = 0;
+		while ((read = stream.read(buf)) != -1) {
+			total += read;
+			if (total > max) {
+				return null;
+			}
+			out.write(buf, 0, read);
+		}
+		return out.toByteArray();
+	}
+
+	private void writeFile(byte[] data) throws IOException {
+		try (RandomAccessFile raf = new RandomAccessFile(mediaFile, "rw")) {
+			raf.setLength(data.length);
+			raf.write(data);
+		}
+	}
+
+	/**
+	 * 用文件头判断是否可能含 ADPCM —— 只有这种才值得跑 ffprobe/ffmpeg。
+	 * 判断格式只需读几个字节，而 ffprobe 每次都要初始化一个会话。
+	 */
+	private static boolean mayBeAdpcm(byte[] d) {
+		if (d == null || d.length < 12) {
+			return false;
+		}
+		if (matches(d, 0, "MThd")) {
+			return false;                       // 标准 MIDI（含扩展名写成 .mmf 的）
+		}
+		if (matches(d, 0, "RIFF") && matches(d, 8, "WAVE")) {
+			return wavUsesAdpcm(d);             // 需要看 fmt 块的编码标签
+		}
+		if (matches(d, 0, "MMMD")) {
+			return true;                        // 真正的 SMAF/MMF：可能含 ADPCM，交给 ffprobe
+		}
+		return false;                           // mp3 / amr / aac / mp4 / ogg 等不可能是 ADPCM
+	}
+
+	private static boolean wavUsesAdpcm(byte[] d) {
+		int off = 12;
+		while (off + 8 <= d.length) {
+			int size = (d[off + 4] & 0xFF) | (d[off + 5] & 0xFF) << 8
+					| (d[off + 6] & 0xFF) << 16 | (d[off + 7] & 0xFF) << 24;
+			if (size < 0 || off + 8 + size > d.length) {
+				return true;                    // 结构异常，保守起见去探测
+			}
+			if (matches(d, off, "fmt ") && size >= 2) {
+				int tag = (d[off + 8] & 0xFF) | (d[off + 9] & 0xFF) << 8;
+				return tag == 0x0002 || tag == 0x0011;   // MS ADPCM / IMA ADPCM
+			}
+			off += 8 + size + (size & 1);
+		}
+		return false;
+	}
+
+	private static boolean matches(byte[] d, int off, String ascii) {
+		if (off + ascii.length() > d.length) {
+			return false;
+		}
+		for (int i = 0; i < ascii.length(); i++) {
+			if ((d[off + i] & 0xFF) != ascii.charAt(i)) {
+				return false;
+			}
+		}
+		return true;
 	}
 
 	private void convert() {

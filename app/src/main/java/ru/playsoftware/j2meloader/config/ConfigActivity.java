@@ -52,6 +52,7 @@ import android.widget.ArrayAdapter;
 import android.widget.CompoundButton;
 import android.widget.EditText;
 import android.widget.ListView;
+import android.widget.SeekBar;
 import android.widget.TextView;
 import android.widget.Toast;
 
@@ -60,6 +61,7 @@ import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.appcompat.app.AlertDialog;
+import androidx.appcompat.app.AppCompatActivity;
 import androidx.appcompat.widget.PopupMenu;
 import androidx.core.content.ContextCompat;
 import androidx.core.widget.TextViewCompat;
@@ -82,14 +84,13 @@ import javax.microedition.shell.MicroActivity;
 import javax.microedition.util.ContextHolder;
 
 import ru.playsoftware.j2meloader.R;
-import ru.playsoftware.j2meloader.base.BaseActivity;
 import ru.playsoftware.j2meloader.databinding.ActivityConfigBinding;
 import ru.playsoftware.j2meloader.databinding.DialogChangePresetBinding;
 import ru.playsoftware.j2meloader.settings.KeyMapperActivity;
 import ru.playsoftware.j2meloader.util.FileUtils;
 import yuku.ambilwarna.AmbilWarnaDialog;
 
-public class ConfigActivity extends BaseActivity implements View.OnClickListener, ShaderTuneDialog.Callback {
+public class ConfigActivity extends AppCompatActivity implements View.OnClickListener, ShaderTuneDialog.Callback {
 	private static final String TAG = ConfigActivity.class.getSimpleName();
 	private static final String RESOLUTION_TEMPLATE = " x ";
 
@@ -127,6 +128,16 @@ public class ConfigActivity extends BaseActivity implements View.OnClickListener
 			});
 
 	@SuppressLint({"StringFormatMatches", "StringFormatInvalid"})
+	private static String supersamplingLabel(int v) {
+		if (v <= 0) {
+			return "自动";
+		}
+		if (v == 1) {
+			return "关闭";
+		}
+		return v + "×";
+	}
+
 	@Override
 	public void onCreate(@Nullable Bundle savedInstanceState) {
 		super.onCreate(savedInstanceState);
@@ -309,10 +320,13 @@ public class ConfigActivity extends BaseActivity implements View.OnClickListener
 		binding.keyboardOutlineColorHex.addTextChangedListener(
 				new ColorTextWatcher(binding.keyboardOutlineColorHex));
         initSoundBankSpinner();
+        initFontSpinner();
         binding.browseShaders.setOnClickListener(v ->
 				browseFiles(ConfigFilesActivity.FileType.SHADERS));
         binding.browseSoundbanks.setOnClickListener(v ->
 				browseFiles(ConfigFilesActivity.FileType.SOUNDBANKS));
+        binding.browseFonts.setOnClickListener(v ->
+				browseFiles(ConfigFilesActivity.FileType.FONTS));
     }
 
 	private void browseFiles(ConfigFilesActivity.FileType type) {
@@ -324,6 +338,30 @@ public class ConfigActivity extends BaseActivity implements View.OnClickListener
 			Toast.makeText(this, R.string.error_no_picker, Toast.LENGTH_SHORT).show();
 			Log.e(TAG, "Can't open files browser", e);
 		}
+	}
+
+	private void initFontSpinner() {
+		File dir = new File(workDir + Config.FONTS_DIR);
+		if (!dir.exists()) {
+			//noinspection ResultOfMethodCallIgnored
+			dir.mkdirs();
+		}
+		ArrayAdapter<String> adapter = new ArrayAdapter<>(this, android.R.layout.simple_spinner_item);
+		adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
+		binding.fontFileSelector.setAdapter(adapter);
+		adapter.add(getString(R.string.pref_font_default));
+		String[] files = dir.list((d, n) -> {
+			String lower = n.toLowerCase();
+			return new File(d, n).isFile()
+					&& (lower.endsWith(".ttf") || lower.endsWith(".otf") || lower.endsWith(".ttc"));
+		});
+		if (files != null) {
+			Arrays.sort(files, String.CASE_INSENSITIVE_ORDER);
+			adapter.addAll(files);
+		}
+		adapter.notifyDataSetChanged();
+		int position = params.fontFile == null ? 0 : adapter.getPosition(params.fontFile);
+		binding.fontFileSelector.setSelection(Math.max(position, 0));
 	}
 
 	private void initSoundBankSpinner() {
@@ -574,6 +612,10 @@ public class ConfigActivity extends BaseActivity implements View.OnClickListener
 		if (needShow) {
 			loadParams(true);
 		}
+		// 从"字体目录"返回后刷新下拉列表，新导入的字体立即可选
+		if (binding != null) {
+			initFontSpinner();
+		}
 	}
 
 	@Override
@@ -693,6 +735,23 @@ public class ConfigActivity extends BaseActivity implements View.OnClickListener
 		binding.fontSizeLarge.setText(Integer.toString(params.fontSizeLarge));
 		binding.showFontSizesInScaledPixelsToggle.setChecked(params.fontApplyDimensions);
 		binding.enableAntiAliasingToggle.setChecked(params.fontAA);
+		binding.renderScale.setProgress(params.supersampling < 0 ? 0 : params.supersampling);
+		binding.renderScaleValue.setText(supersamplingLabel(binding.renderScale.getProgress()));
+		binding.renderScale.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+			@Override
+			public void onProgressChanged(SeekBar seekBar, int progress, boolean fromUser) {
+				binding.renderScaleValue.setText(supersamplingLabel(progress));
+			}
+
+			@Override
+			public void onStartTrackingTouch(SeekBar seekBar) {
+			}
+
+			@Override
+			public void onStopTrackingTouch(SeekBar seekBar) {
+			}
+		});
+
 		boolean showVk = params.showKeyboard;
 		binding.showVirtualKeyboardToggle.setChecked(showVk);
 		binding.virtualKeyboardConfigGroup.setVisibility(showVk ? View.VISIBLE : View.GONE);
@@ -776,6 +835,7 @@ public class ConfigActivity extends BaseActivity implements View.OnClickListener
 			}
 			params.fontApplyDimensions = binding.showFontSizesInScaledPixelsToggle.isChecked();
 			params.fontAA = binding.enableAntiAliasingToggle.isChecked();
+			params.supersampling = binding.renderScale.getProgress();
 			params.showKeyboard = binding.showVirtualKeyboardToggle.isChecked();
 			params.vkFeedback = binding.enableHapticFeedbackToggle.isChecked();
 			params.vkForceOpacity = binding.forceOpacityForOffscreenKeysToggle.isChecked();
@@ -812,6 +872,8 @@ public class ConfigActivity extends BaseActivity implements View.OnClickListener
 			}
 			params.soundBank = binding.soundbankSelector.getSelectedItemPosition() > 0 ? (String)
 					binding.soundbankSelector.getSelectedItem() : null;
+			params.fontFile = binding.fontFileSelector.getSelectedItemPosition() > 0 ? (String)
+					binding.fontFileSelector.getSelectedItem() : null;
 			params.systemProperties = getSystemProperties(binding.systemProperties.getText().toString());
 
 			params.disablePause = binding.disablePauseToggle.isChecked();

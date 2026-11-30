@@ -28,7 +28,6 @@ import android.content.pm.ActivityInfo;
 import android.content.pm.PackageManager;
 import android.content.res.Configuration;
 import android.content.res.TypedArray;
-import android.graphics.Color;
 import android.media.MediaScannerConnection;
 import android.net.Uri;
 import android.os.Build;
@@ -45,15 +44,12 @@ import android.view.MenuInflater;
 import android.view.MenuItem;
 import android.view.View;
 import android.view.ViewGroup;
-import android.view.Window;
 import android.view.WindowManager;
 import android.view.inputmethod.InputMethodManager;
 import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.Toast;
 
-import androidx.activity.EdgeToEdge;
-import androidx.activity.SystemBarStyle;
 import androidx.annotation.NonNull;
 import androidx.annotation.StringRes;
 import androidx.appcompat.app.ActionBar;
@@ -61,12 +57,6 @@ import androidx.appcompat.app.AlertDialog;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.appcompat.app.AppCompatDelegate;
 import androidx.appcompat.widget.AppCompatCheckBox;
-import androidx.core.content.ContextCompat;
-import androidx.core.graphics.Insets;
-import androidx.core.view.ViewCompat;
-import androidx.core.view.WindowCompat;
-import androidx.core.view.WindowInsetsCompat;
-import androidx.core.view.WindowInsetsControllerCompat;
 import androidx.preference.PreferenceManager;
 
 import org.acra.ACRA;
@@ -87,6 +77,7 @@ import javax.microedition.lcdui.event.SimpleEvent;
 import javax.microedition.lcdui.keyboard.VirtualKeyboard;
 import javax.microedition.location.LocationProviderImpl;
 import javax.microedition.util.ContextHolder;
+import javax.microedition.util.VirtualClock;
 
 import io.reactivex.SingleObserver;
 import io.reactivex.disposables.Disposable;
@@ -109,26 +100,19 @@ public class MicroActivity extends AppCompatActivity {
 	private boolean pauseDisabled;
 	private boolean actionBarEnabled;
 	private boolean statusBarEnabled;
-	private boolean cutoutsEnabled;
 	private MicroLoader microLoader;
 	private String appName;
 	private InputMethodManager inputMethodManager;
-	private boolean imeVisible;
-	private int statusBarInset;
-	private int toolbarHeight;
 	private int menuKey;
 	private String appPath;
+	/** 0=未检测 1=支持加速 2=不支持（dex 里没有 VirtualClock 引用） */
+	private int speedSupportState;
 
 	public ActivityMicroBinding binding;
 
 	@Override
 	public void onCreate(Bundle savedInstanceState) {
-		SharedPreferences sp = PreferenceManager.getDefaultSharedPreferences(getApplicationContext());
-		if (sp.getBoolean(PREF_BLACK_BACKGROUND, false)) {
-			getTheme().applyStyle(R.style.ThemeOverlay_App_Dark, true);
-		}
 		lockNightMode();
-
 		super.onCreate(savedInstanceState);
 		ContextHolder.setCurrentActivity(this);
 
@@ -137,11 +121,13 @@ public class MicroActivity extends AppCompatActivity {
 		setContentView(view);
 		setSupportActionBar(binding.toolbar);
 
+		SharedPreferences sp = PreferenceManager.getDefaultSharedPreferences(getApplicationContext());
 		actionBarEnabled = sp.getBoolean(PREF_TOOLBAR, false);
 		statusBarEnabled = sp.getBoolean(PREF_STATUSBAR, false);
-		cutoutsEnabled = sp.getBoolean(PREF_ADD_CUTOUT_AREA, false) &&
-				Build.VERSION.SDK_INT >= Build.VERSION_CODES.P;
-		setupInsets();
+		if (sp.getBoolean(PREF_ADD_CUTOUT_AREA, false) && Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+			getWindow().getAttributes().layoutInDisplayCutoutMode =
+					WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
+		}
 		if (sp.getBoolean(PREF_KEEP_SCREEN, false)) {
 			getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
 		}
@@ -226,6 +212,9 @@ public class MicroActivity extends AppCompatActivity {
 		super.onResume();
 		visible = true;
 		if (!pauseSuppressed) {
+			// 必须先解除后台标志：游戏在 resumeApp() 里会重新 start() 音乐，
+			// 若此时仍标记为后台，那次 start() 会被静音掉，导致回前台没有背景音乐。
+			javax.microedition.media.Manager.setBackground(false);
 			MidletThread.resumeApp();
 		}
 	}
@@ -236,6 +225,8 @@ public class MicroActivity extends AppCompatActivity {
 		if (!pauseSuppressed && !pauseDisabled) {
 			visible = false;
 			MidletThread.pauseApp();
+			// 有些游戏不遵守 MIDP 规范，pauseApp() 里不停止音乐；这里统一暂停所有在播的音频
+			javax.microedition.media.Manager.setBackground(true);
 		}
 		super.onPause();
 	}
@@ -329,78 +320,17 @@ public class MicroActivity extends AppCompatActivity {
 		return toolBarHeight;
 	}
 
-	private void setupInsets() {
-		EdgeToEdge.enable(
-				this,
-				SystemBarStyle.dark(ContextCompat.getColor(this, R.color.primary)),
-				SystemBarStyle.dark(Color.BLACK)
-		);
-
-		ViewCompat.setOnApplyWindowInsetsListener(binding.midletFrame, (v, windowInsets) -> {
-			int typeMask = WindowInsetsCompat.Type.systemBars() | WindowInsetsCompat.Type.ime();
-			if (!cutoutsEnabled) {
-				typeMask |= WindowInsetsCompat.Type.displayCutout();
-			}
-			Insets insets = windowInsets.getInsets(typeMask);
-			statusBarInset = insets.top;
-
-			ViewGroup.LayoutParams params = binding.statusbarView.getLayoutParams();
-			params.height = insets.top;
-			binding.statusbarView.setLayoutParams(params);
-
-			v.setPadding(insets.left, 0, insets.right, insets.bottom);
-			updateOverlayLocation();
-			return WindowInsetsCompat.CONSUMED;
-		});
-
-		// On API < 30 the IME insets are not dispatched
-		if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
-			getWindow().getDecorView().getViewTreeObserver().addOnGlobalLayoutListener(() -> {
-				WindowInsetsCompat rootInsets = ViewCompat.getRootWindowInsets(binding.midletFrame);
-				boolean visible = rootInsets != null
-						&& rootInsets.isVisible(WindowInsetsCompat.Type.ime());
-				if (visible == imeVisible) {
-					return;
-				}
-				imeVisible = visible;
-				if (current instanceof Canvas) {
-					if (visible) {
-						showSystemUI();
-					} else {
-						hideSystemUI();
-					}
-				} else { ViewCompat.requestApplyInsets(binding.midletFrame); }
-			});
-		}
-	}
-
-	private void updateOverlayLocation() {
-		binding.overlayView.setLocation(0, statusBarInset + toolbarHeight);
-	}
-
-	private WindowInsetsControllerCompat getWindowInsetsController() {
-		Window window = getWindow();
-		return WindowCompat.getInsetsController(window, window.getDecorView());
-	}
-
 	private void hideSystemUI() {
-		int typeMask = WindowInsetsCompat.Type.navigationBars();
+		int flags = View.SYSTEM_UI_FLAG_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY;
 		if (!statusBarEnabled) {
-			typeMask |= WindowInsetsCompat.Type.statusBars();
+			flags |= View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+					| View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN | View.SYSTEM_UI_FLAG_FULLSCREEN;
 		}
-
-		WindowInsetsControllerCompat windowInsetsController = getWindowInsetsController();
-		windowInsetsController.setSystemBarsBehavior(WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
-		windowInsetsController.hide(typeMask);
-		// For API < 30
-		ViewCompat.requestApplyInsets(binding.midletFrame);
+		getWindow().getDecorView().setSystemUiVisibility(flags);
 	}
 
 	private void showSystemUI() {
-		WindowInsetsControllerCompat windowInsetsController = getWindowInsetsController();
-		windowInsetsController.show(WindowInsetsCompat.Type.systemBars());
-		// For API < 30
-		ViewCompat.requestApplyInsets(binding.midletFrame);
+		getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_VISIBLE);
 	}
 
 	public void setCurrent(Displayable displayable) {
@@ -552,6 +482,8 @@ public class MicroActivity extends AppCompatActivity {
 			takeScreenshot();
 		} else if (id == R.id.action_limit_fps) {
 			showLimitFpsDialog();
+		} else if (id == R.id.action_game_speed) {
+			showGameSpeedDialog();
 		} else if (ContextHolder.getVk() != null) {
 			// Handled only when virtual keyboard is enabled
 			handleVkOptions(id);
@@ -707,6 +639,74 @@ public class MicroActivity extends AppCompatActivity {
 				.show();
 	}
 
+	private void showGameSpeedDialog() {
+		final double[] speeds = {1, 2, 3, 4};
+		final String[] labels = {"1×", "2×", "3×", "4×"};
+		double current = VirtualClock.getSpeed();
+		int checked = 0;
+		for (int i = 0; i < speeds.length; i++) {
+			if (speeds[i] == current) {
+				checked = i;
+			}
+		}
+		// 注意：AlertDialog 同时设置 message 与单选列表时，列表会被挤掉，所以状态放进标题。
+		// 标题只放一个短标记，完整提示留到"选了倍速却用不了"时再弹，避免标题换行。
+		final boolean supported = isSpeedSupported();
+		String title = getString(R.string.PREF_GAME_SPEED);
+		if (!supported) {
+			title += getString(R.string.game_speed_inactive);
+		}
+		new AlertDialog.Builder(this)
+				.setTitle(title)
+				.setSingleChoiceItems(labels, checked, (dialog, which) -> {
+					VirtualClock.setSpeed(speeds[which]);
+					dialog.dismiss();
+					if (!supported && speeds[which] > 1) {
+						// 该游戏导入时还没有改写时间调用，选了也不会生效——直接告诉用户怎么办
+						Toast.makeText(this, R.string.game_speed_need_reimport, Toast.LENGTH_LONG).show();
+					} else {
+						Toast.makeText(this, getString(R.string.PREF_GAME_SPEED) + " " + labels[which],
+								Toast.LENGTH_SHORT).show();
+					}
+				})
+				.setNegativeButton(android.R.string.cancel, null)
+				.show();
+	}
+
+	/** 判断当前游戏的 dex 是否含 VirtualClock 引用（即导入时已改写过时间调用） */
+	private boolean isSpeedSupported() {
+		if (speedSupportState != 0) {
+			return speedSupportState == 1;
+		}
+		boolean supported = false;
+		try {
+			File dex = new File(appPath, Config.MIDLET_DEX_FILE);
+			if (dex.isFile() && dex.length() < 16L * 1024 * 1024) {
+				byte[] data = new byte[(int) dex.length()];
+				try (java.io.FileInputStream in = new java.io.FileInputStream(dex)) {
+					int read = 0;
+					while (read < data.length) {
+						int r = in.read(data, read, data.length - read);
+						if (r < 0) break;
+						read += r;
+					}
+				}
+				byte[] needle = "VirtualClock".getBytes("UTF-8");
+				outer:
+				for (int i = 0; i <= data.length - needle.length; i++) {
+					for (int j = 0; j < needle.length; j++) {
+						if (data[i + j] != needle[j]) continue outer;
+					}
+					supported = true;
+					break;
+				}
+			}
+		} catch (Throwable ignored) {
+		}
+		speedSupportState = supported ? 1 : 2;
+		return supported;
+	}
+
 	@Override
 	public boolean onContextItemSelected(@NonNull MenuItem item) {
 		if (current instanceof Form) {
@@ -750,8 +750,7 @@ public class MicroActivity extends AppCompatActivity {
 			binding.displayableContainer.removeAllViews();
 			ActionBar actionBar = Objects.requireNonNull(getSupportActionBar());
 			LinearLayout.LayoutParams layoutParams = (LinearLayout.LayoutParams) binding.toolbar.getLayoutParams();
-			int toolbarPadding = binding.toolbar.getPaddingTop();
-			toolbarHeight = 0;
+			int toolbarHeight = 0;
 			if (next instanceof Canvas) {
 				hideSystemUI();
 				if (!actionBarEnabled) {
@@ -770,9 +769,8 @@ public class MicroActivity extends AppCompatActivity {
 				toolbarHeight = getToolBarHeight();
 				layoutParams.height = toolbarHeight;
 			}
-			updateOverlayLocation();
+			binding.overlayView.setLocation(0, toolbarHeight);
 			binding.toolbar.setLayoutParams(layoutParams);
-			binding.toolbar.setPadding(0, toolbarPadding, 0, 0);
 			invalidateOptionsMenu();
 			if (next != null) {
 				binding.displayableContainer.addView(next.getDisplayableView());

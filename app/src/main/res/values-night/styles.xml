@@ -3,6 +3,5 @@
     <style name="ThemeOverlay.App.Dark" parent="">
         <item name="colorSurface">@android:color/black</item>
         <item name="android:colorBackground">@android:color/black</item>
-        <item name="android:windowBackground">@android:color/black</item>
     </style>
 </resources>

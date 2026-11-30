@@ -46,9 +46,20 @@ public class AndroidProducer {
 			throw new IllegalArgumentException("Class name does not match path");
 		}
 
-		ClassWriter cw = new ClassWriter(ClassWriter.COMPUTE_MAXS);
+		/*
+		 * 帧处理策略（两次踩坑后的结论）：
+		 * - class 版本 < 50 的类本来就没有 StackMapTable（老 J2ME 游戏，如 Java 1.1 编译的移植版），
+		 *   若用 COMPUTE_FRAMES 强造帧，遇到 MIDP 类（不在编译期 classpath）只能退化成 Object，
+		 *   会产生**不精确的帧**，ART 校验失败 → 游戏启动即崩（VerifyError）。
+		 * - class 版本 >= 50 的类带帧：不要 SKIP_FRAMES，直接保留原始帧即可。
+		 *   本类的改写都是**等价替换**（invokestatic 换 owner / 插入被紧随其后的调用消耗的常量），
+		 *   栈形状不变，因此原帧依然有效 —— 既避免 dx 推断失败（stack: overflow），也不会造出错帧。
+		 * 上游 1.9.x 新增的 renamer（重命名冲突的 Thread 方法）只是改方法名，不影响栈形状，
+		 * 因此与本策略兼容：保留 renamer，同时保留原始帧。
+		 */
+		ClassWriter cw = new ClassWriter(cr, ClassWriter.COMPUTE_MAXS);
 		ClassVisitor cv = new AndroidClassVisitor(cw, renamer);
-		cr.accept(cv, ClassReader.SKIP_DEBUG | ClassReader.SKIP_FRAMES);
+		cr.accept(cv, ClassReader.SKIP_DEBUG);
 
 		return cw.toByteArray();
 	}

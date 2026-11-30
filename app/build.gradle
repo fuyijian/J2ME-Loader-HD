@@ -4,6 +4,12 @@ plugins {
     id 'com.android.application'
 }
 
+/**
+ * HD 分支的发布版本号：正式 Release 的 APK 统一命名为 J2ME-Loader-HD-v<此值>.apk，
+ * 与 GitHub Release 的 tag 对应。每次发版只改这一行。
+ */
+def hdReleaseVersion = '1.9.9'
+
 def midletArchivesBaseName
 
 android {
@@ -12,18 +18,21 @@ android {
     namespace 'ru.playsoftware.j2meloader'
 
     defaultConfig {
-        applicationId "ru.playsoftware.j2meloader"
-        minSdk MIN_SDK
+        // 共存版：与官方版包名区分，可同时安装
+        applicationId "ru.playsoftware.j2meloader.hd"
+        /*
+         * 主线固定使用 MIN_SDK（21）。下面的 legacy 是**旁路特供**：
+         *   ./gradlew assembleOpenRelease -PlegacyBuild=true   →  J2ME-Loader-HD-v<版本>-legacy.apk（minSdk 19）
+         * 仅用于给 Android 4.4 老机用户单独提供，不参与主线，也不随 GitHub Release 发布。
+         * 调研结论：oboe 最低 16、material 1.12 最低 19 → Android 4.0.4(API 15) 无法支持。
+         */
+        minSdk(project.hasProperty('legacyBuild') ? 19 : MIN_SDK)
         targetSdk TARGET_SDK
         versionCode 103
         versionName "1.9.1"
-        resValue 'string', 'app_name', rootProject.name
+        resValue 'string', 'app_name', 'J2ME Loader HD'
         vectorDrawables.useSupportLibrary = true
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
-    }
-
-    androidResources {
-        generateLocaleConfig true
     }
 
     signingConfigs {
@@ -119,8 +128,8 @@ android {
     }
 
     compileOptions {
-        targetCompatibility JavaVersion.VERSION_21
-        sourceCompatibility JavaVersion.VERSION_21
+        targetCompatibility JavaVersion.VERSION_17
+        sourceCompatibility JavaVersion.VERSION_17
     }
 
     buildFeatures {
@@ -136,11 +145,17 @@ androidComponents {
         if (variant.buildType == 'debug' && variant.flavorName != 'midlet') {
             variant.resValues.put(
                     variant.makeResValueKey('string', 'app_name'),
-                    new ResValue('JL-Debug', null))
+                    new ResValue('J2ME Loader HD', null))
         }
         def baseName = variant.flavorName == 'midlet' ? "${midletArchivesBaseName}-" : "${rootProject.name}-"
         variant.outputs.each { output ->
             output.outputFileName.set(output.versionName.map { versionName ->
+                if (variant.buildType == 'release' && variant.flavorName != 'midlet') {
+                    // 发布包统一命名：J2ME-Loader-HD-v1.5.apk（与 Release tag 对应）
+                    // 低版本专用构建额外加 -legacy 后缀，避免与主线混淆
+                    def legacy = project.hasProperty('legacyBuild') ? '-legacy' : ''
+                    return "J2ME-Loader-HD-v${hdReleaseVersion}${legacy}.apk"
+                }
                 "${baseName}${versionName}-${variant.buildType}.apk"
                         .replaceAll('--+', '-').replaceAll(' +', '_')
             })
@@ -169,7 +184,7 @@ def getMidletManifestProperties() {
 }
 
 dependencies {
-    def roomVersion = '2.8.5'
+    def roomVersion = '2.6.1' // api 19
     def cameraxVersion = "1.6.2"
     def autoServiceVersion = "1.1.1"
 
@@ -183,7 +198,7 @@ dependencies {
     implementation "androidx.activity:activity:1.12.4" // api21
     implementation 'androidx.appcompat:appcompat:1.7.1' // api21
     implementation 'androidx.recyclerview:recyclerview:1.4.0'
-    implementation 'com.google.android.material:material:1.13.0' // api21
+    implementation 'com.google.android.material:material:1.12.0'  // api 19
     implementation 'androidx.preference:preference:1.2.1'
 
     // Networking && APIs

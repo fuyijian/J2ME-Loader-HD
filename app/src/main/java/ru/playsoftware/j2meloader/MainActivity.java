@@ -31,6 +31,7 @@ import androidx.annotation.Nullable;
 import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.appcompat.app.AlertDialog;
 import androidx.core.app.ActivityCompat;
+import androidx.appcompat.app.AppCompatActivity;
 import androidx.lifecycle.ViewModelProvider;
 import androidx.preference.PreferenceManager;
 
@@ -39,7 +40,6 @@ import java.util.Map;
 
 import ru.playsoftware.j2meloader.applist.AppListModel;
 import ru.playsoftware.j2meloader.applist.AppsListFragment;
-import ru.playsoftware.j2meloader.base.BaseActivity;
 import ru.playsoftware.j2meloader.config.Config;
 import ru.playsoftware.j2meloader.util.FileUtils;
 import ru.playsoftware.j2meloader.util.PickDirResultContract;
@@ -49,7 +49,7 @@ import static ru.playsoftware.j2meloader.util.Constants.PREF_EMULATOR_DIR;
 import static ru.playsoftware.j2meloader.util.Constants.PREF_STORAGE_WARNING_SHOWN;
 import static ru.playsoftware.j2meloader.util.Constants.PREF_TOOLBAR;
 
-public class MainActivity extends BaseActivity {
+public class MainActivity extends AppCompatActivity {
 	private static final String[] STORAGE_PERMISSIONS = {Manifest.permission.WRITE_EXTERNAL_STORAGE};
 
 	private final ActivityResultLauncher<String[]> permissionsLauncher = registerForActivityResult(
@@ -65,6 +65,16 @@ public class MainActivity extends BaseActivity {
 	@Override
 	public void onCreate(@Nullable Bundle savedInstanceState) {
 		super.onCreate(savedInstanceState);
+		/*
+		 * 从桌面图标点开时，如果本页面不是任务根（说明上面还有游戏或配置页），
+		 * 直接结束自己，让用户回到原来的界面。
+		 * 之前是 launchMode=singleTask，点图标会把游戏等上方 Activity 全部结束，
+		 * 表现为「切出去再点图标，游戏就没了」。
+		 */
+		if (!isTaskRoot() && Intent.ACTION_MAIN.equals(getIntent().getAction())) {
+			finish();
+			return;
+		}
 		setContentView(R.layout.activity_main);
 		if (FileUtils.isExternalStorageLegacy()) {
 			permissionsLauncher.launch(STORAGE_PERMISSIONS);

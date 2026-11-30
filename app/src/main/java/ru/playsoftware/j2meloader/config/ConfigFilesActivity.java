@@ -33,6 +33,7 @@ import androidx.activity.result.ActivityResultLauncher;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.appcompat.app.AlertDialog;
+import androidx.appcompat.app.AppCompatActivity;
 
 import java.io.File;
 import java.util.ArrayList;
@@ -44,16 +45,16 @@ import io.reactivex.android.schedulers.AndroidSchedulers;
 import io.reactivex.disposables.CompositeDisposable;
 import io.reactivex.schedulers.Schedulers;
 import ru.playsoftware.j2meloader.R;
-import ru.playsoftware.j2meloader.base.BaseActivity;
 import ru.playsoftware.j2meloader.databinding.ActivityConfigFilesBinding;
 import ru.playsoftware.j2meloader.databinding.ItemConfigFileBinding;
 import ru.playsoftware.j2meloader.util.FileUtils;
 import ru.playsoftware.j2meloader.util.SAFFileResultContract;
 
-public class ConfigFilesActivity extends BaseActivity {
+public class ConfigFilesActivity extends AppCompatActivity {
 	protected enum FileType {
 		SHADERS,
 		SOUNDBANKS,
+		FONTS,
 	}
 
 	public static final String EXTRA_TYPE = "type";
@@ -80,6 +81,9 @@ public class ConfigFilesActivity extends BaseActivity {
 		if (type == FileType.SHADERS) {
 			setTitle(R.string.shaders);
 			path = Config.getShadersDir();
+		} else if (type == FileType.FONTS) {
+			setTitle(R.string.fonts);
+			path = Config.getFontsDir();
 		} else {
 			setTitle(R.string.soundbanks);
 			path = Config.getSoundbanksDir();

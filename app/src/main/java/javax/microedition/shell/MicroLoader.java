@@ -276,6 +276,7 @@ public class MicroLoader {
 			Canvas.setBackgroundColor(params.screenBackgroundColor);
 			Canvas.setScale(params.screenGravity, params.screenScaleType, params.screenScaleRatio);
 			Canvas.setFilterBitmap(params.screenFilter);
+			Canvas.setSupersampling(params.supersampling);
 			EventQueue.setImmediate(params.immediateMode);
 			Canvas.setGraphicsMode(params.graphicsMode, params.parallelRedrawScreen);
 			Graphics3D.setUnlitTexturesWorkaround(params.m3gForceDisableLighting);
@@ -288,6 +289,7 @@ public class MicroLoader {
 			Canvas.setShowFps(params.showFps);
 			Canvas.setLimitFps(params.fpsLimit);
 
+			javax.microedition.media.Manager.resetVolumeMemory();
 			Font.applySettings(params);
 
 			KeyMapper.setKeyMapping(params);

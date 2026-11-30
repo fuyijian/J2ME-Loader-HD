@@ -14,7 +14,7 @@
  * limitations under the License.
  */
 
-package ru.woesss.j2me.installer;
+package ru.playsoftware.j2meloader.util;
 
 public class ConverterException extends Exception {
 

@@ -1240,6 +1240,7 @@ public class VirtualKeyboard implements Overlay, Runnable {
 		void paint(CanvasWrapper g) {
 			int bgColor;
 			int fgColor;
+			int outlineColor;
 			if (selected) {
 				bgColor = settings.vkBgColorSelected;
 				fgColor = settings.vkFgColorSelected;
@@ -1247,10 +1248,11 @@ public class VirtualKeyboard implements Overlay, Runnable {
 				bgColor = settings.vkBgColor;
 				fgColor = settings.vkFgColor;
 			}
+			outlineColor = settings.vkOutlineColor;
 			int alpha = (opaque || layoutEditMode != LAYOUT_EOF ? 0xFF : settings.vkAlpha) << 24;
 			g.setFillColor(alpha | bgColor);
 			g.setTextColor(alpha | fgColor);
-			g.setDrawColor(alpha | settings.vkOutlineColor);
+			g.setDrawColor(alpha | outlineColor);
 
 			switch (settings.vkButtonShape) {
 				case ROUND_RECT_SHAPE:
