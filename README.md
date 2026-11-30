@@ -83,6 +83,10 @@ System requirements: Android 5.0+
    （MD5 相同），直接进游戏，不再弹"是否重新安装"；内容有变动仍会询问。
    适配 Daijishou 这类前端，平台配置见 [docs/daijishou/JavaMe.json](docs/daijishou/JavaMe.json)。
 
+**同步官方 1.9.1**：本版已合并官方 2026-11 的 1.9.1，因此也具备官方的
+**按键布局编辑器 / 键值编辑器**（可视化改键位）、**手柄右摇杆与扳机映射**、**手柄震动**、**备份与恢复**；
+官方本轮的 M3G 修复（三星 Xclipse GPU 光照、切界面崩溃、清屏改进）与 LCDUI 若干修复也一并包含。
+
 实现细节与完整的适配清单见 [README-HD.md](README-HD.md)。
 
 ## 四、下载与安装
