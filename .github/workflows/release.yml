@@ -1,9 +1,8 @@
 name: Automated CI builds
 
+# 本仓库用本地构建 + 手动发 Release，未配置签名 secrets（SIGNING_KEY / KEYSTORE_PROPERTIES），
+# 因此关闭 push 自动触发，避免每次推送都红一片。需要时可在 Actions 页手动 Run workflow。
 on:
-  push:
-    branches:
-      - master
   workflow_dispatch:
 
 permissions:
