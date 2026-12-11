@@ -92,6 +92,10 @@ public class ProfileModel {
 	@SerializedName("FpsLimit")
 	public int fpsLimit;
 
+	/** 游戏速度倍率：1 = 原速，2..4 = 加速。随游戏保存，下次启动自动应用。 */
+	@SerializedName("GameSpeed")
+	public int gameSpeed = 1;
+
 	@SerializedName("ForceFullscreen")
 	public boolean forceFullscreen;
 

@@ -60,6 +60,7 @@ import javax.microedition.lcdui.keyboard.VirtualKeyboard;
 import javax.microedition.m3g.Graphics3D;
 import javax.microedition.midlet.MIDlet;
 import javax.microedition.util.ContextHolder;
+import javax.microedition.util.VirtualClock;
 
 import io.reactivex.SingleObserver;
 import io.reactivex.android.schedulers.AndroidSchedulers;
@@ -288,6 +289,8 @@ public class MicroLoader {
 			Canvas.setForceFullscreen(params.forceFullscreen);
 			Canvas.setShowFps(params.showFps);
 			Canvas.setLimitFps(params.fpsLimit);
+			// 加速倍率随游戏保存，启动时恢复（老配置没有该项，默认为 1 = 原速）
+			VirtualClock.setSpeed(params.gameSpeed);
 
 			javax.microedition.media.Manager.resetVolumeMemory();
 			Font.applySettings(params);

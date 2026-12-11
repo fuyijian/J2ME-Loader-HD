@@ -84,6 +84,8 @@ import io.reactivex.disposables.Disposable;
 import ru.playsoftware.j2meloader.BuildConfig;
 import ru.playsoftware.j2meloader.R;
 import ru.playsoftware.j2meloader.config.Config;
+import ru.playsoftware.j2meloader.config.ProfileModel;
+import ru.playsoftware.j2meloader.config.ProfilesManager;
 import ru.playsoftware.j2meloader.databinding.ActivityMicroBinding;
 import ru.playsoftware.j2meloader.util.Constants;
 import ru.playsoftware.j2meloader.util.LogUtils;
@@ -660,6 +662,7 @@ public class MicroActivity extends AppCompatActivity {
 				.setTitle(title)
 				.setSingleChoiceItems(labels, checked, (dialog, which) -> {
 					VirtualClock.setSpeed(speeds[which]);
+					saveGameSpeed((int) speeds[which]);
 					dialog.dismiss();
 					if (!supported && speeds[which] > 1) {
 						// 该游戏导入时还没有改写时间调用，选了也不会生效——直接告诉用户怎么办
@@ -671,6 +674,22 @@ public class MicroActivity extends AppCompatActivity {
 				})
 				.setNegativeButton(android.R.string.cancel, null)
 				.show();
+	}
+
+	/** 把倍速写进本游戏的配置，下次启动由 MicroLoader 自动应用 */
+	private void saveGameSpeed(int speed) {
+		final ProfileModel current = microLoader == null ? null : microLoader.params;
+		if (current == null || current.dir == null) {
+			return;
+		}
+		current.gameSpeed = speed;
+		// 以磁盘上的最新配置为基准只改这一项，避免把内存里可能过期的其它设置写回去
+		final ProfileModel saved = ProfilesManager.loadConfig(current.dir);
+		if (saved == null || saved.gameSpeed == speed) {
+			return;
+		}
+		saved.gameSpeed = speed;
+		ProfilesManager.saveConfig(saved);
 	}
 
 	/** 判断当前游戏的 dex 是否含 VirtualClock 引用（即导入时已改写过时间调用） */
